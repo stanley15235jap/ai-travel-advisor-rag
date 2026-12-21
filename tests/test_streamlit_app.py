@@ -1,12 +1,16 @@
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
+from typing import Any
 import unittest
 from unittest.mock import patch
 import streamlit as st
+from streamlit.runtime.forward_msg_queue import ForwardMsgQueue
 from streamlit.testing.v1 import AppTest
 
+from src.admin_sync import DatabaseReadiness, SchemaObjectStatus, SyncSummary
 from src.db import dispose_shared_engine
 from src.map_builder import (
     CORE_LAYER_ID,
@@ -264,7 +268,8 @@ class TestStreamlitApp(unittest.TestCase):
             subheaders = [sh.value for sh in at.subheader]
             self.assertIn("向量檢索參考來源 (pgvector Top K)", subheaders)
 
-            self.assertEqual(len(at.expander), 0)
+            self.assertEqual(len(at.main.expander), 0)
+            self.assertEqual(len(at.sidebar.expander), 1)
             scroll_list = at.container(key="hud_list_scroll")
             self.assertIsNotNone(scroll_list)
 
@@ -397,6 +402,146 @@ class TestStreamlitApp(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(len(at.warning), 1)
         self.assertEqual(self.mock_log_query.call_count, 0)
+
+    def test_uninitialized_empty_database_degrades_gracefully_without_crashing(self) -> None:
+        empty_readiness = DatabaseReadiness(
+            reachable=True,
+            has_attractions_table=False,
+            attractions_count=0,
+            embedded_count=0,
+            is_ready=False,
+            error_detail=None,
+        )
+        with patch("src.admin_sync.check_database_readiness", return_value=empty_readiness):
+            at = AppTest.from_file(str(APP_PATH), default_timeout=60).run()
+
+        self.assertFalse(at.exception)
+        city_box = at.selectbox(key="city_filter")
+        self.assertEqual(city_box.options, ["不限縣市"])
+        all_info = "\n".join(inf.value for inf in at.info)
+        self.assertIn("資料同步管理（Admin）", all_info)
+        self.assertIsNotNone(at.button(key="admin_sync_btn"))
+
+    def test_admin_sync_clears_results_immediately_mid_sync_and_restores_rag_on_next_search(self) -> None:
+        fake_summary = SyncSummary(
+            extension_action="已存在",
+            schema_objects=[
+                SchemaObjectStatus("資料表", "public.attractions", "本次新建"),
+                SchemaObjectStatus("檢視表", "public.vw_attractions_bi", "本次新建"),
+            ],
+            downloaded_count=5946,
+            cleaned_count=5946,
+            upserted_count=5946,
+            newly_embedded_count=5946,
+            total_in_db=5946,
+            elapsed_seconds=12.5,
+        )
+        captured_deltas: list[Any] = []
+        mid_sync_state: dict[str, Any] = {}
+        tracked_results_slot: list[tuple[int, int]] = []
+
+        def record_delta(msg: Any) -> None:
+            if msg.HasField("delta"):
+                captured_deltas.append(msg)
+
+        def fake_sync_pipeline(**_kwargs: Any) -> SyncSummary:
+            target_slot = tracked_results_slot[0]
+            mid_deltas = list(captured_deltas)
+            results_slot_cleared = any(
+                tuple(m.metadata.delta_path) == target_slot
+                and m.delta.WhichOneof("type") == "new_element"
+                and m.delta.new_element.HasField("empty")
+                for m in mid_deltas
+            )
+            results_slot_children = [
+                tuple(m.metadata.delta_path)
+                for m in mid_deltas
+                if len(m.metadata.delta_path) > 2 and tuple(m.metadata.delta_path[:2]) == target_slot
+            ]
+            mid_sync_state["results_slot_cleared"] = results_slot_cleared
+            mid_sync_state["results_slot_children"] = results_slot_children
+            return fake_summary
+
+        ForwardMsgQueue.on_before_enqueue_msg(record_delta)
+        try:
+            with (
+                patch.dict(os.environ, {"ADMIN_SYNC_PASSCODE": "unit_test_admin_pwd"}, clear=False),
+                patch(
+                    "src.rag_advisor.call_gemini_generate",
+                    return_value=(MOCK_RAG_ANSWER, "gemini-3.5-flash"),
+                ),
+                patch("src.admin_sync.run_full_sync_pipeline", side_effect=fake_sync_pipeline) as mock_sync,
+            ):
+                at = AppTest.from_file(str(APP_PATH), default_timeout=60).run()
+                self.assertFalse(at.exception)
+                self.assertTrue(at.button(key="admin_sync_btn").disabled)
+
+                at.selectbox(key="city_filter").select("新北市").run()
+                at.slider(key="top_k_slider").set_value(3).run()
+                captured_deltas.clear()
+                at.text_input(key="query_input").set_value("看夕陽吹海風")
+                at.button(key="search_btn").click().run()
+                self.assertFalse(at.exception)
+                self.assertEqual(len(at.metric), 3)
+                self.assertEqual(len(at.get("download_button")), 1)
+                self.assertEqual(len(at.get("deck_gl_json_chart")), 1)
+                self.assertEqual(len(at.link_button), 3)
+                below_search_slots = sorted(
+                    {
+                        m.metadata.delta_path[1]
+                        for m in captured_deltas
+                        if len(m.metadata.delta_path) >= 2
+                        and m.metadata.delta_path[0] == 0
+                        and m.metadata.delta_path[1] >= 3
+                    }
+                )
+                self.assertEqual(len(below_search_slots), 2)
+                tracked_results_slot.append((0, below_search_slots[1]))
+
+                at.text_input(key="admin_passcode_input").set_value("wrong_pwd").run()
+                self.assertFalse(at.exception)
+                self.assertTrue(at.button(key="admin_sync_btn").disabled)
+                self.assertEqual(mock_sync.call_count, 0)
+
+                at.text_input(key="admin_passcode_input").set_value("unit_test_admin_pwd").run()
+                self.assertFalse(at.exception)
+                self.assertFalse(at.button(key="admin_sync_btn").disabled)
+
+                captured_deltas.clear()
+                at.button(key="admin_sync_btn").click().run()
+                self.assertFalse(at.exception)
+                self.assertEqual(mock_sync.call_count, 1)
+                self.assertEqual(
+                    mid_sync_state,
+                    {"results_slot_cleared": True, "results_slot_children": []},
+                )
+                self.assertEqual(at.text_input(key="query_input").value, "")
+                self.assertEqual(at.session_state["active_query"], "")
+                self.assertEqual(at.selectbox(key="city_filter").value, "不限縣市")
+                self.assertEqual(at.slider(key="top_k_slider").value, 5)
+                self.assertTrue(at.checkbox(key="enable_rag").value)
+                self.assertEqual(len(at.metric), 0)
+                self.assertEqual(len(at.get("download_button")), 0)
+                self.assertEqual(len(at.get("deck_gl_json_chart")), 0)
+                self.assertEqual(len(at.link_button), 0)
+                self.assertEqual(len(at.info), 0)
+                success_texts = "\n".join(s.value for s in at.success)
+                self.assertIn("5,946", success_texts)
+
+                at.text_input(key="query_input").set_value("適合親子同樂的森林步道")
+                at.button(key="search_btn").click().run()
+                self.assertFalse(at.exception)
+                self.assertEqual(at.session_state["active_query"], "適合親子同樂的森林步道")
+                self.assertEqual(len(at.success), 0)
+                self.assertEqual(len(at.metric), 3)
+                self.assertEqual(len(at.get("download_button")), 1)
+                rag_md = "\n".join(m.value for m in at.container(key="hud_rag_panel").markdown)
+                self.assertIn("推薦景點與推薦原因", rag_md)
+                self.assertEqual(len(at.get("deck_gl_json_chart")), 1)
+                self.assertEqual(len(at.link_button), 5)
+        finally:
+            ForwardMsgQueue.on_before_enqueue_msg(None)
+
 
 
 if __name__ == "__main__":

@@ -13,7 +13,8 @@
 3. **防幻覺 RAG 旅遊顧問與優雅降級**：將空值欄位明確標示為「資料未提供」再注入 Prompt，約束 Gemini 模型禁止捏造票價與公車班次；支援終端機 API Key 遮罩請求／回傳／Token 用量日誌，並於外部 API 異常時明確呈現錯誤細節且優雅降級保留地圖與檢索清單。
 4. **雙欄互動地圖與雙向詳情彈窗**：前端採用深色科幻 HUD 儀表板設計，左欄配置 `620px` 直向三層 PyDeck 互動地圖（柔光環、高對比核心圓點、SDF 深色描邊 `#排名` 文字層與雙軸動態縮放），右欄配置「向量檢索參考來源」精簡索引卡；點擊地圖圓點或右側卡片皆可開啟共用詳情彈窗，並提供 Google Maps 路線導航與 `.md` 行程單一鍵下載。
 5. **雙主題 Power BI 商業與行為分析（V1 + V2）**：於 PostgreSQL 建立 `vw_attractions_bi`（全台觀光資源主題結構）與 `vw_query_logs_bi`（AI 查詢行為、熱門主題與回應延遲遙測）雙檢視表，單一 `.pbix` 報表整合 4 大分析分頁與 20 個視覺化圖表元件。
-6. **自動化單元測試覆蓋**：內建 7 組 `unittest` 測試模組（共 35 項測試案例），涵蓋檢視表分類邏輯、向量維度與正規化、語意搜尋縣市正規化、RAG Prompt 與例外處理、行程單匯出格式、查詢日誌隔離回滾測試，以及 Streamlit `AppTest` 無頭整合測試。
+6. **雲端與空白資料庫一鍵建置同步（Admin Sync）**：支援本地 Docker 與雲端 Neon Serverless PostgreSQL（自動啟用 `sslmode=require`、`channel_binding` 與 PgBouncer `-pooler` 相容設定，並同時支援 `.env` 與 `st.secrets`）；面對全新空白資料庫首頁可優雅降級顯示，並於側邊欄提供密碼保護的一鍵同步按鈕，自動盤點與建立全部資料表、檢視表、索引及同步 TDX 與 384 維向量。
+7. **自動化單元測試覆蓋**：內建 8 組 `unittest` 測試模組（共 42 項測試案例），涵蓋管理員同步與空白庫降級、檢視表分類邏輯、向量維度與正規化、語意搜尋縣市正規化、RAG Prompt 與例外處理、行程單匯出格式、查詢日誌隔離回滾測試，以及 Streamlit `AppTest` 無頭整合測試。
 
 ---
 
@@ -104,10 +105,12 @@ ai-travel-advisor-rag/
 │   ├── semantic_search.py          # Phase 7：pgvector 餘弦相似度檢索與縣市名稱正規化模組
 │   ├── rag_advisor.py              # Phase 9：防幻覺 Prompt 組裝、Gemini API 呼叫與終端機日誌模組
 │   ├── query_logger.py             # Phase 10：查詢日誌 query_logs 寫入與 vw_query_logs_bi 建置模組
+│   ├── admin_sync.py               # 雲端／本地管理員密碼驗證、空白資料庫探測與四階段一鍵建置同步模組
 │   ├── map_builder.py              # 前端輔助：PyDeck 三層發光地圖、直向動態縮放、地址查表與選取狀態機
 │   └── itinerary_export.py         # 前端輔助：Google Maps 路線導航網址生成與 Markdown 行程單匯出
 ├── tests/
 │   ├── __init__.py
+│   ├── test_admin_sync.py          # Neon SSL 設定、雲端 Secrets、空白庫探測與四階段同步順序測試
 │   ├── test_bi_views.py            # vw_attractions_bi 兩階段主題分類與欄位型別測試
 │   ├── test_embeddings.py          # 語意文本組裝、384 維向量長度正規化與入庫狀態測試
 │   ├── test_semantic_search.py     # 台／臺縣市正規化、相似度排序與縣市過濾測試
@@ -156,15 +159,19 @@ Copy-Item .env.example .env
 ```env
 TDX_CLIENT_ID=您的_TDX_Client_ID
 TDX_CLIENT_SECRET=您的_TDX_Client_Secret
+DATABASE_URL=
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=tourism
 DB_USER=postgres
 DB_PASSWORD=您的_PostgreSQL_密碼
+DB_SSLMODE=
+DB_CHANNEL_BINDING=
 EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 EMBEDDING_DIM=384
 GEMINI_API_KEY=您的_Google_AI_Studio_API_Key
 GEMINI_MODEL=gemini-3.5-flash
+ADMIN_SYNC_PASSCODE=您的_管理員同步密碼
 ```
 
 ### 3. 資料庫初始化、ETL 與向量建置流程

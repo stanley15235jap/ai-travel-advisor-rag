@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 import re
 import sys
@@ -117,6 +118,7 @@ def embed_pending_attractions(
     batch_size: int = DEFAULT_BATCH_SIZE,
     table_name: str = "attractions",
     log_progress: bool = True,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> int:
     with engine.connect() as conn:
         pending_rows = conn.execute(
@@ -170,6 +172,8 @@ def embed_pending_attractions(
             conn.execute(update_stmt, payload)
 
         processed += len(chunk)
+        if progress_callback is not None:
+            progress_callback(processed, total_pending)
         if log_progress and (batch_idx == 1 or batch_idx % 10 == 0 or processed == total_pending):
             elapsed = time.perf_counter() - start_ts
             rate = processed / elapsed if elapsed > 0 else 0.0
