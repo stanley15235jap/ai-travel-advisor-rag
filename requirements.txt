@@ -1,0 +1,10 @@
+python-dotenv
+requests
+pandas
+sqlalchemy
+psycopg[binary]
+sentence-transformers
+pgvector
+streamlit
+pydeck
+google-genai

@@ -1,0 +1,397 @@
+目標：
+
+開發環境能正常運作
+
+
+任務：
+
+安裝 Python 3.12
+建立 GitHub Repository
+建立專案目錄
+安裝 Antigravity IDE
+建立 Virtual Environment
+建立 requirements.txt
+
+驗收：
+
+python main.py
+
+成功執行
+
+Phase 1 Docker + PostgreSQL + pgvector
+
+目標：
+
+資料庫先活起來
+
+
+任務：
+
+建立 docker-compose.yml
+啟動 pgvector Container
+建立 tourism database
+建立 attractions table
+
+驗收：
+
+SELECT version();
+
+
+成功。
+
+Phase 2 TDX API ETL
+
+目標：
+
+真的拿到資料
+
+
+任務：
+
+申請 TDX API Key
+Python 呼叫 Attraction API
+儲存 JSON
+
+驗收：
+
+data/raw/
+
+attractions.json
+
+
+存在。
+
+Phase 3 資料清洗
+
+目標：
+
+整理成可用資料
+
+
+任務：
+
+去重複
+處理空值
+整理欄位
+
+結果：
+
+id
+name
+city
+description
+lat
+lon
+
+
+驗收：
+
+clean_attractions.csv
+
+
+輸出成功。
+
+Phase 4 PostgreSQL 入庫
+
+目標：
+
+資料正式進資料庫
+
+
+任務：
+
+Python
+
+↓
+
+PostgreSQL
+
+驗收：
+
+SELECT count(*)
+FROM attractions;
+
+
+有資料。
+
+到這一步
+Power BI 可以開始了
+
+這是最適合的切入點。
+
+理由：
+
+Power BI 最需要的是：
+
+乾淨資料
+
+
+不是：
+
+AI
+
+
+所以：
+
+Phase 0
+Phase 1
+Phase 2
+Phase 3
+Phase 4
+
+
+完成後。
+
+你就能安裝：
+
+Power BI Desktop
+
+
+並開始：
+
+連 PostgreSQL
+
+Phase 5 Power BI V1
+
+目標：
+
+先做最基本分析
+
+
+頁面一：
+
+景點地圖
+
+
+頁面二：
+
+縣市統計
+
+
+頁面三：
+
+景點數量排行
+
+
+驗收：
+
+有3頁Dashboard
+
+Phase 6 Embedding
+
+目標：
+
+景點文字轉向量
+
+
+任務：
+
+sentence-transformers
+
+
+結果：
+
+阿里山
+
+↓
+
+384維向量
+
+
+驗收：
+
+embedding欄位
+
+
+成功寫入。
+
+Phase 7 pgvector Search
+
+目標：
+
+真正完成語意搜尋
+
+
+使用者：
+
+看海放鬆
+
+
+系統：
+
+高美濕地
+漁人碼頭
+小琉球
+
+
+驗收：
+
+Top K搜尋成功
+
+Phase 8 Streamlit
+
+目標：
+
+能讓人使用
+
+
+介面：
+
+輸入問題
+
+↓
+
+按送出
+
+↓
+
+看到推薦
+
+
+驗收：
+
+localhost:8501
+
+
+可使用。
+
+Phase 9 RAG
+
+目標：
+
+升級成 AI 旅遊顧問
+
+
+流程：
+
+Query
+
+↓
+
+Embedding
+
+↓
+
+pgvector
+
+↓
+
+Top K
+
+↓
+
+Prompt
+
+↓
+
+LLM
+
+↓
+
+回答
+
+
+驗收：
+
+能得到：
+
+推薦原因
+
+交通方式
+
+行程建議
+
+Phase 10 Power BI V2
+
+最後才做。
+
+很多人會反過來。
+
+其實不對。
+
+目標：
+
+分析：
+
+使用者問題
+
+
+例如：
+
+熱門搜尋
+
+海景
+
+親子
+
+夜景
+
+
+需要新增：
+
+query_logs
+
+
+表。
+
+Power BI 顯示：
+
+AI使用情況
+
+最終時程
+
+依你的程度。
+
+我會抓：
+
+階段	預估
+Phase0	1 天
+Phase1	2 天
+Phase2	2 天
+Phase3	2 天
+Phase4	1 天
+Power BI V1	3 天
+Phase6	2 天
+Phase7	3 天
+Phase8	2 天
+Phase9	4 天
+Power BI V2	2 天
+重要結論
+
+你現在最關心的問題：
+
+Power BI 應該什麼時候開始？
+
+我的答案：
+
+✅ 不要等到 RAG 完成。
+
+✅ Phase 4 (資料入 PostgreSQL) 完成後就可以安裝 Power BI。
+
+也就是：
+
+TDX API
+↓
+清洗
+↓
+PostgreSQL
+↓
+Power BI
+
+
+先完成第一版 Dashboard。
+
+之後再做：
+
+Embedding
+↓
+pgvector
+↓
+RAG
+↓
+LLM
+
+
+最後回來做 AI 使用紀錄分析。
+
+這條路線風險最低，而且每個階段都能產出可展示的成果，不會做到最後才發現某個環節卡死。
